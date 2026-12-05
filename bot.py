@@ -10,20 +10,20 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
 from aiogram.types import (InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo,
                            CallbackQuery, Message, BufferedInputFile, FSInputFile)
- 
+
 logging.basicConfig(level=logging.INFO)
- 
+
 # ───────────── Environment variables (Render ላይ ይሞላሉ) ─────────────
 TOKEN    = os.environ["BOT_TOKEN"]
 OWNER_ID = int(os.environ["OWNER_ID"])          # የ bot ባለቤት Telegram ID
 BASE_URL = os.environ["BASE_URL"]               # https://olive-bot.onrender.com
 DB_PATH  = os.environ.get("DB_PATH", "olive.db")
- 
+
 # ───────────── የጂሙ መረጃ (እዚህ ቀይር ወይም በ Render env ሙላ) ─────────────
 GYM = {
     "name":    "OLIVE WOMEN'S WELLNESS",
     "tagline": "Premium All-Female Transformation Studio",
-    "phone":   os.environ.get("GYM_PHONE", "    try:"),
+    "phone":   os.environ.get("GYM_PHONE", "+251911000000"),
     "address": os.environ.get("GYM_ADDRESS", "Addis Ababa, Ethiopia"),
     "map":     os.environ.get("GYM_MAP", "https://maps.google.com/?q=9.0108,38.7613"),
     "support": os.environ.get("SUPPORT_USERNAME", "your_username"),   # ያለ @
@@ -32,7 +32,7 @@ PAYMENTS = [   # የባንክ / Telebirr መረጃ
     {"bank": "CBE",      "name": "የሂሳብ ባለቤት ስም", "acc": "1000XXXXXXXXX"},
     {"bank": "Telebirr", "name": "የሂሳብ ባለቤት ስም", "acc": "09XXXXXXXX"},
 ]
- 
+
 PACKAGES = {
   "group": {
     "title": "Sisterhood Group Classes", "icon": "🌸", "badge": "★ MOST POPULAR",
@@ -58,14 +58,14 @@ PACKAGES = {
 GROUP_DISCOUNT_PCT = 10            # 5+ አባላት ሲመዘገቡ
 GROUP_MIN_PEOPLE = 5
 GROUP_DISCOUNT_PACKAGES = {"group", "open"}   # VIP (1-on-1) ላይ አይተገበርም — ከፈለግህ "vip" ጨምር
- 
+
 def final_price(pkg: str, months: int, people: int):
     base = PACKAGES.get(pkg, {}).get("prices", {}).get(months)
     if not base: return None
     if people >= GROUP_MIN_PEOPLE and pkg in GROUP_DISCOUNT_PACKAGES:
         return round(base * (100 - GROUP_DISCOUNT_PCT) / 100)
     return base
- 
+
 # ───────────── Database (SQLite) ─────────────
 bot = Bot(TOKEN)
 dp = Dispatcher()
@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS orders(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tg_id INTEGER, pkg TEXT, months INTEGER, people INTEGER,
   price INTEGER, status TEXT, receipt_hash TEXT UNIQUE, created TEXT, expires TEXT);
 """)
- 
+
 async def backup(caption="🗄 Database backup"):
     """Render free disk ስለሚጠፋ DB ለባለቤቱ በ Telegram ይላካል"""
     try:
@@ -86,7 +86,7 @@ async def backup(caption="🗄 Database backup"):
         await bot.send_document(OWNER_ID, FSInputFile(DB_PATH), caption=caption)
     except Exception as e:
         logging.warning("backup failed: %s", e)
- 
+
 def verify(init: str):
     d = dict(parse_qsl(init)); h = d.pop("hash", "")
     s = "\n".join(f"{k}={v}" for k, v in sorted(d.items()))
@@ -94,23 +94,23 @@ def verify(init: str):
     if not hmac.compare_digest(hmac.new(key, s.encode(), hashlib.sha256).hexdigest(), h):
         return None
     return json.loads(d["user"])
- 
+
 # ───────────── Bot handlers ─────────────
 def app_kb():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🌿 OLIVE ን ክፈት", web_app=WebAppInfo(url=BASE_URL))],
         [InlineKeyboardButton(text="🛟 ድጋፍ", url=f"https://t.me/{GYM['support']}"),
          InlineKeyboardButton(text="📍 አድራሻ", url=GYM["map"])]])
- 
+
 @dp.message(CommandStart())
 async def start(m: Message):
     await m.answer(f"🌿 <b>{GYM['name']}</b>\n<i>{GYM['tagline']}</i>\n\n"
                    "እንኳን በደህና መጡ! ፓኬጅዎን ለመምረጥና ለመመዝገብ ከታች ይጫኑ 👇\n"
                    "🎁 ለአዲስ አባላት የመጀመሪያ ቀን Body & Nutrition Consultation ነፃ ነው!",
                    reply_markup=app_kb(), parse_mode="HTML")
- 
+
 def q1(sql, *a): return db.execute(sql, a).fetchone()[0]
- 
+
 @dp.message(Command("stats"), F.from_user.id == OWNER_ID)
 async def stats(m: Message):
     await m.answer(
@@ -118,7 +118,7 @@ async def stats(m: Message):
         f"✅ ንቁ አባላት: {q1('select count(*) from orders where status=? and expires>?', 'approved', datetime.now().isoformat())}\n"
         f"⏳ በመጠባበቅ: {q1('select count(*) from orders where status=?', 'pending')}\n"
         f"💰 ጠቅላላ ገቢ: {q1('select coalesce(sum(price),0) from orders where status=?', 'approved'):,} ብር", parse_mode="HTML")
- 
+
 @dp.message(Command("members"), F.from_user.id == OWNER_ID)
 async def members(m: Message):
     rows = db.execute("""select m.name,m.phone,o.pkg,o.months,o.expires from orders o join members m on m.tg_id=o.tg_id
@@ -127,17 +127,17 @@ async def members(m: Message):
     if not rows: return await m.answer("ንቁ አባል የለም")
     await m.answer("👥 <b>ንቁ አባላት</b>\n" + "\n".join(
         f"• {r['name']} | {r['phone']} | {r['pkg']} {r['months']}ወር | እስከ {r['expires'][:10]}" for r in rows), parse_mode="HTML")
- 
+
 @dp.message(Command("backup"), F.from_user.id == OWNER_ID)
 async def cmd_backup(m: Message): await backup()
- 
+
 @dp.message(F.document, F.from_user.id == OWNER_ID, F.caption == "/restore")
 async def restore(m: Message):
     """የ backup ፋይሉን በ caption '/restore' ከላኩ DB ይመለሳል"""
     await bot.download(m.document, "restore.db")
     src = sqlite3.connect("restore.db"); src.backup(db); src.close()
     await m.answer("✅ Database ተመልሷል። /stats ይሞክሩ።")
- 
+
 @dp.callback_query(F.data.regexp(r"^(ok|no):\d+$"))
 async def decide(c: CallbackQuery):
     if c.from_user.id != OWNER_ID:
@@ -164,13 +164,13 @@ async def decide(c: CallbackQuery):
     await c.answer("ተፈጸመ")
     await bot.send_message(OWNER_ID, f"📝 ትዕዛዝ #{oid}: {note}")
     await backup(f"🗄 Backup (ትዕዛዝ #{oid})")
- 
+
 # ───────────── Web API (Mini App) ─────────────
 async def api_config(_):
     return web.json_response({
         "gym": GYM, "payments": PAYMENTS, "packages": PACKAGES,
         "discount": {"pct": GROUP_DISCOUNT_PCT, "min": GROUP_MIN_PEOPLE, "packages": list(GROUP_DISCOUNT_PACKAGES)}})
- 
+
 async def api_order(req: web.Request):
     f = await req.post()
     u = verify(f.get("initData", ""))
@@ -203,7 +203,7 @@ async def api_order(req: web.Request):
         f"🔗 @{u.get('username') or '-'} ({u['id']})\n\nደረሰኙን ያረጋግጡ 👇"))
     await bot.send_message(u["id"], "🌿 ደረሰኝዎ ደርሶናል! ባለቤቱ አረጋግጦ በቅርቡ መልዕክት ይልክልዎታል። አመሰግናለሁ 🙏")
     return web.json_response({"ok": True})
- 
+
 async def reminders():
     """በየቀኑ፦ ሊያልቅ 3 ቀን የቀረው አባል ማስታወሻ + DB backup"""
     while True:
@@ -216,7 +216,7 @@ async def reminders():
             except Exception: pass
         await backup("🗄 Daily backup")
         await asyncio.sleep(86400)
- 
+
 async def main():
     app = web.Application(client_max_size=10 * 1024 * 1024)
     app.add_routes([web.get("/", lambda r: web.FileResponse("webapp/index.html")),
@@ -226,12 +226,12 @@ async def main():
     await web.TCPSite(runner, "0.0.0.0", int(os.environ.get("PORT", 8080))).start()
     asyncio.create_task(reminders())
     empty = q1("select count(*) from members") == 0
-     try:
+    try:
         await bot.send_message(OWNER_ID, "🤖 Bot ተነስቷል።\n/stats • /members • /backup" +
             ("\n\n⚠️ Database ባዶ ነው። ዳታ ከጠፋ የመጨረሻውን backup ፋይል በ caption «/restore» ይላኩ።" if empty else ""))
     except Exception as e:
         logging.warning("Owner notify failed (OWNER_ID ወይም /start ያረጋግጡ): %s", e)
- 
+    await dp.start_polling(bot)
+
 if __name__ == "__main__":
     asyncio.run(main())
- 
