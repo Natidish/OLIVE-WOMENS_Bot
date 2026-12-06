@@ -2,21 +2,21 @@
 OLIVE WOMEN'S WELLNESS — Telegram Mini App Bot
 Stack: Python + aiogram 3 + aiohttp + SQLite (ነፃ) | Deploy: Render Web Service
 """
-import os, hmac, hashlib, json, sqlite3, asyncio, logging, csv, io
+import os, hmac, hashlib, json, sqlite3, asyncio, logging, csv, io, re
 from urllib.parse import parse_qsl
 from datetime import datetime, timedelta
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command, CommandObject
 from aiogram.types import (InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo,
-                           CallbackQuery, Message, BufferedInputFile, FSInputFile)
+                           CallbackQuery, Message, BufferedInputFile, FSInputFile, MenuButtonWebApp)
 
 logging.basicConfig(level=logging.INFO)
 
 # ───────────── Environment variables (Render ላይ ይሞላሉ) ─────────────
 TOKEN    = os.environ["BOT_TOKEN"]
 OWNER_ID = int(os.environ["OWNER_ID"])          # የ bot ባለቤት Telegram ID
-BASE_URL = os.environ["BASE_URL"]               # https://olive-bot.onrender.com
+BASE_URL = os.environ["BASE_URL"].strip().rstrip("/")               # https://olive-bot.onrender.com
 DB_PATH  = os.environ.get("DB_PATH", "olive.db")
 ADMIN_ENV = {int(x) for x in os.environ.get("ADMIN_IDS", "").split(",") if x.strip().isdigit()}  # ተጨማሪ admins (ቋሚ)
 
@@ -177,7 +177,7 @@ async def me(c: CallbackQuery):
 async def help_(m: Message):
     await m.answer("🛠 <b>Admin ትዕዛዞች</b>\n/stats ስታቲስቲክስ\n/pending ያልተረጋገጡ ደረሰኞች\n/members ንቁ አባላት\n"
                    "/find ስም_ወይም_ስልክ\n/export CSV ፋይል\n/broadcast መልዕክት — ለሁሉም አባላት\n/backup\n"
-                   "/admins ዝርዝር\n/addadmin ID (ባለቤት)\n/removeadmin ID (ባለቤት)", parse_mode="HTML")
+                   "/admins ዝርዝር\n/addadmin ID (ባለቤት)\n/removeadmin ID (ባለቤት)\n/cleardata (ባለቤት — የሙከራ ዳታ ለመሰረዝ)", parse_mode="HTML")
 
 @dp.message(Command("stats"), IsAdmin)
 async def stats(m: Message):
@@ -252,6 +252,14 @@ async def restore(m: Message):
     await bot.download(m.document, "restore.db")
     src = sqlite3.connect("restore.db"); src.backup(db); src.close()
     await m.answer("✅ Database ተመልሷል። /stats ይሞክሩ።")
+
+@dp.message(Command("cleardata"), IsOwner)
+async def cleardata(m: Message, command: CommandObject):
+    if (command.args or "").strip() != "YES":
+        return await m.answer("⚠️ ሁሉንም አባላት እና ትዕዛዞች ይሰርዛል (admins አይነኩም)።\nለመቀጠል: /cleardata YES")
+    await backup("🗄 ከመሰረዝ በፊት backup")
+    db.execute("delete from orders"); db.execute("delete from members"); db.commit()
+    await m.answer("🧹 Database ጸድቷል። አዲስ ለመጀመር ዝግጁ ነው።")
 
 @dp.callback_query(F.data.regexp(r"^(ok|no):\d+$"))
 async def decide(c: CallbackQuery):
@@ -343,13 +351,26 @@ async def daily_backup():
     while True:
         await asyncio.sleep(86400); await backup("🗄 Daily backup")
 
+async def index_page(_):
+    """ከ webapp/index.html እና index.html አዲሱን ስሪት (UI:n) ራሱ ይመርጣል፤ cache አይደረግም"""
+    best, ver = None, -1
+    for p in ("webapp/index.html", "index.html"):
+        if os.path.exists(p):
+            t = open(p, encoding="utf-8").read()
+            mm = re.search(r"UI:(\d+)", t); v = int(mm.group(1)) if mm else 0
+            if v > ver: best, ver = t, v
+    return web.Response(text=best or "index.html not found", content_type="text/html", headers={"Cache-Control": "no-store"})
+
 async def main():
     app = web.Application(client_max_size=12 * 1024 * 1024)
-    app.add_routes([web.get("/", lambda r: web.FileResponse("webapp/index.html")),
+    app.add_routes([web.get("/", index_page),
                     web.get("/health", lambda r: web.Response(text="ok")),
                     web.get("/api/config", api_config), web.post("/api/order", api_order)])
     runner = web.AppRunner(app); await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(os.environ.get("PORT", 8080))).start()
+    try:  # የታች "Olive" ቁልፍ URL ከ BASE_URL ጋር ተመሳሳይ እንዲሆን
+        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="Olive", web_app=WebAppInfo(url=BASE_URL)))
+    except Exception as e: logging.warning("menu button: %s", e)
     asyncio.create_task(reminders()); asyncio.create_task(daily_backup())
     await notify("🤖 Bot ተነስቷል። /help" + ("\n\n⚠️ Database ባዶ ነው። ዳታ ከጠፋ የመጨረሻውን backup ፋይል በ caption «/restore» ይላኩ።"
                                          if q1("select count(*) from members") == 0 else ""))
