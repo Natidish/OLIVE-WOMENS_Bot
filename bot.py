@@ -16,7 +16,7 @@ logging.basicConfig(level=logging.INFO)
 # ───────────── Environment variables (Render ላይ ይሞላሉ) ─────────────
 TOKEN    = os.environ["BOT_TOKEN"]
 OWNER_ID = int(os.environ["OWNER_ID"])          # የ bot ባለቤት Telegram ID
-BASE_URL = os.environ["BASE_URL"].strip().rstrip("/")               # https://olive-bot.onrender.com
+BASE_URL = (os.environ.get("RENDER_EXTERNAL_URL") or os.environ["BASE_URL"]).strip().rstrip("/")               # https://olive-bot.onrender.com
 DB_PATH  = os.environ.get("DB_PATH", "olive.db")
 ADMIN_ENV = {int(x) for x in os.environ.get("ADMIN_IDS", "").split(",") if x.strip().isdigit()}  # ተጨማሪ admins (ቋሚ)
 
@@ -27,7 +27,7 @@ GYM = {
     "phone":   os.environ.get("GYM_PHONE", "+251911000000"),
     "address": os.environ.get("GYM_ADDRESS", "Addis Ababa, Ethiopia"),
     "map":     os.environ.get("GYM_MAP", "https://maps.google.com/?q=9.0108,38.7613"),
-    "support": os.environ.get("SUPPORT_USERNAME", "your_username"),   # ያለ @
+    "support": os.environ.get("SUPPORT_USERNAME", "your_username").strip().lstrip("@"),   # ያለ @
 }
 PAYMENTS = [   # የባንክ / Telebirr መረጃ
     {"bank": "CBE",      "name": "የሂሳብ ባለቤት ስም", "acc": "1000XXXXXXXXX"},
@@ -167,6 +167,10 @@ def status_text(uid):
 
 @dp.message(Command("status"))
 async def status(m: Message): await m.answer(status_text(m.from_user.id))
+
+@dp.message(Command("id"))
+async def my_id(m: Message):
+    await m.answer(f"🆔 የእርስዎ Telegram ID: <code>{m.from_user.id}</code>", parse_mode="HTML")
 
 @dp.callback_query(F.data == "me")
 async def me(c: CallbackQuery):
@@ -368,6 +372,7 @@ async def main():
                     web.get("/api/config", api_config), web.post("/api/order", api_order)])
     runner = web.AppRunner(app); await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(os.environ.get("PORT", 8080))).start()
+    logging.info("BASE_URL = %s", BASE_URL)
     try:  # የታች "Olive" ቁልፍ URL ከ BASE_URL ጋር ተመሳሳይ እንዲሆን
         await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="Olive", web_app=WebAppInfo(url=BASE_URL)))
     except Exception as e: logging.warning("menu button: %s", e)
